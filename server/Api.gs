@@ -1,5 +1,5 @@
 /**
- * 대표님 개인 비서 — 데이터 서버 v1.2 (독서노트·책 시작 포함) (Google Apps Script, 독립 프로젝트 '비서 API')
+ * 대표님 개인 비서 — 데이터 서버 v1.3 (독서노트·성공확언 포함) (Google Apps Script, 독립 프로젝트 '비서 API')
  *
  * 설치형 앱(https://jerryjmj.github.io/biseo/)이 이 서버와 데이터를 주고받습니다.
  * 화면은 GitHub에, 데이터는 지금처럼 '비서_DB' 구글시트에 있습니다.
@@ -23,8 +23,9 @@ const API = {
   addIdea: (i) => addIdea(i), deleteIdea: (id) => deleteIdea(id),
   addIdeaDone: (d) => addIdeaDone(d), deleteIdeaDone: (id) => deleteIdeaDone(id),
   briefing: () => brief_(),
-  startBook: (id) => startBook(id), addRead: (r) => addRead(r), updateRead: (id, p) => updateRead(id, p), deleteRead: (id) => deleteRead(id),
-  ping: () => ({ ok: true, at: now_(), ver: 'v1.2' })
+  startBook: (id) => startBook(id),
+  addAff: (r) => addAff(r), updateAff: (id, p) => updateAff(id, p), deleteAff: (id) => deleteAff(id), checkAff: (d, ids, total) => checkAff(d, ids, total), addRead: (r) => addRead(r), updateRead: (id, p) => updateRead(id, p), deleteRead: (id) => deleteRead(id),
+  ping: () => ({ ok: true, at: now_(), ver: 'v1.3' })
 };
 
 function json_(o) {
@@ -59,7 +60,7 @@ function doGet() { return json_({ ok: false, error: '비서 API — 앱에서만
 /** 설치 때 1회 실행: 권한 승인 + 비밀 열쇠 생성(실행 로그에 표시) */
 function setup() {
   const ss = ss_();
-  sheet_(TASK); sheet_(GOAL); sheet_(REC); sheet_(IDEA); sheet_(IDEA_DONE); sheet_(READ);
+  sheet_(TASK); sheet_(GOAL); sheet_(REC); sheet_(IDEA); sheet_(IDEA_DONE); sheet_(READ); sheet_(AFF); sheet_(AFF_LOG);
   DriveApp.getRootFolder();
   CalendarApp.getDefaultCalendar();
   SpreadsheetApp.openById(SUGAR_ID).getName();
@@ -113,6 +114,17 @@ const READ = {
   keys: ['id', 'date', 'book', 'seq', 'until', 'note', 'min', 'created'],
   labels: ['id', '날짜', '책', '회차', '읽은 곳', '생각', '최소', '생성']
 };
+const AFF = {
+  name: '확언',
+  keys: ['id', 'kind', 'ord', 'text', 'period', 'created'],
+  labels: ['id', '종류', '순서', '확언', '기간', '생성']
+};
+const AFF_LOG = {
+  name: '확언기록',
+  keys: ['id', 'date', 'done', 'total', 'updated'],
+  labels: ['id', '날짜', '읽은 확언', '전체', '갱신']
+};
+const AFF_SEED = '비서_확언초기.json';  // 처음 한 번만 읽어 '확언' 탭을 채우는 파일(대표님 드라이브)
 const REC = {
   name: '기록',
   keys: ['id', 'kind', 'date', 'time', 'mood', 'text', 'created'],
@@ -213,7 +225,7 @@ function load() {
   if (finDone.length) locked_(() => finDone.forEach(id => update_(IDEA_DONE, id, { status: '반영됨' })));
   fin = fin.filter(r => r.status === '대기' && finDone.indexOf(r.id) < 0);
   const items = top.items.filter(x => !fin.some(r => r.title === x.title));
-  return { tasks: rows_(TASK), goals: goals, recs: rows_(REC), ideas: { top: items, at: top.at, err: top.err || '', inbox: inbox, fin: fin }, brief: brief_(), reading: reading_() };
+  return { tasks: rows_(TASK), goals: goals, recs: rows_(REC), ideas: { top: items, at: top.at, err: top.err || '', inbox: inbox, fin: fin }, brief: brief_(), reading: reading_(), aff: aff_() };
 }
 
 /** 독서 — 읽기 계획 파일(가장 최근 것) + 독서노트 기록 */
@@ -275,6 +287,49 @@ function updateRead(id, p) {
   return locked_(() => update_(READ, id, q));
 }
 function deleteRead(id) { return locked_(() => update_(READ, id, null)); }
+
+/** 성공확언 — 문장 목록과 최근 90일 읽기 기록. '확언' 탭이 비어 있으면 초기 파일로 한 번 채웁니다 */
+function aff_() {
+  let items = rows_(AFF);
+  if (!items.length) {
+    try {
+      const it = DriveApp.getFilesByName(AFF_SEED);
+      if (it.hasNext()) {
+        const o = JSON.parse(it.next().getBlob().getDataAsString('UTF-8').replace(/^\uFEFF/, ''));
+        locked_(() => rows_(AFF).length ? 0 : (o.items || []).forEach(x => append_(AFF, {
+          id: Utilities.getUuid(), kind: ['고정', '월', '주'].indexOf(x.kind) >= 0 ? x.kind : '고정',
+          ord: String(Number(x.ord) || 0), text: clean_(x.text, 200), period: clean_(x.period, 10), created: now_()
+        })));
+        items = rows_(AFF);
+      }
+    } catch (e) { }
+  }
+  const from = Utilities.formatDate(new Date(Date.now() - 90 * 864e5), TZ, 'yyyy-MM-dd');
+  return { items: items, logs: rows_(AFF_LOG).filter(l => l.date >= from) };
+}
+function addAff(r) {
+  const o = { id: clean_(r.id, 60) || Utilities.getUuid(), kind: ['고정', '월', '주'].indexOf(r.kind) >= 0 ? r.kind : '고정',
+    ord: String(Number(r.ord) || 0), text: clean_(r.text, 200), period: clean_(r.period, 10), created: now_() };
+  if (!o.text) throw new Error('확언을 입력해 주세요');
+  return locked_(() => append_(AFF, o));
+}
+function updateAff(id, p) {
+  const q = {};
+  if (p.text != null) q.text = clean_(p.text, 200);
+  if (p.ord != null) q.ord = String(Number(p.ord) || 0);
+  if (p.period != null) q.period = clean_(p.period, 10);
+  return locked_(() => update_(AFF, id, q));
+}
+function deleteAff(id) { return locked_(() => update_(AFF, id, null)); }
+/** 그날 읽은 확언 기록 — 날짜당 한 줄을 덮어씁니다 */
+function checkAff(d, ids, total) {
+  if (!isDate_(d)) throw new Error('날짜 형식이 맞지 않습니다');
+  const o = { done: (Array.isArray(ids) ? ids : []).map(x => clean_(x, 60)).join(','), total: String(Number(total) || 0), updated: now_() };
+  return locked_(() => {
+    try { return update_(AFF_LOG, 'd' + d, o); }
+    catch (e) { return append_(AFF_LOG, Object.assign({ id: 'd' + d, date: d }, o)); }
+  });
+}
 
 /** 아침 브리핑 파일 읽기 — 가장 최근 것. 형식이 틀려도 앱이 멈추지 않도록 필요한 칸만 골라 돌려줍니다 */
 function brief_() {

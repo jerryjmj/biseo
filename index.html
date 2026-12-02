@@ -110,6 +110,24 @@ h1{font-size:28px;font-weight:800;margin:2px 0 14px;letter-spacing:-.03em}
 .stat button.tile{background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:14px 16px;text-align:left;position:relative}
 .stat button.tile.open{outline:2px solid var(--accent)}
 .stat button.tile i{position:absolute;top:12px;right:12px;font-style:normal;color:var(--accent);font-size:13px;font-weight:700}
+.aff{padding:6px 18px 8px}
+.arow{display:flex;gap:12px;align-items:flex-start;padding:13px 0;border-top:1px solid var(--line);width:100%;text-align:left;font-size:16.5px;line-height:1.55;font-weight:600;color:var(--ink)}
+.arow:first-child{border-top:0}
+.arow .an{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:800;color:var(--faint);margin-top:1px}
+.arow.k-월 .an{border-color:#E8B44C;color:#B07D12}.arow.k-주 .an{border-color:#7FA8E0;color:#3D6DB0}
+.arow.dn{color:var(--faint);font-weight:500;text-decoration:line-through}
+.arow.dn .an{background:var(--accent);border-color:var(--accent);color:#fff}
+.arow.fade{opacity:0;transform:translateX(24px);transition:all .25s}
+.aprog{height:6px;border-radius:6px;background:var(--bg);overflow:hidden;margin:2px 0 8px}
+.aprog i{display:block;height:100%;background:linear-gradient(90deg,#E8B44C,var(--accent));border-radius:6px;transition:width .3s}
+.adone{text-align:center;padding:18px 6px 14px;font-weight:800;font-size:17px;line-height:1.6}
+.adone small{display:block;font-weight:600;font-size:13px;color:var(--sub)}
+.agrp{font-size:12.5px;font-weight:800;color:var(--sub);padding:14px 0 4px}
+.aedit{display:flex;gap:6px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.aedit .tx{flex:1;min-width:0;font-size:15px;line-height:1.5}
+.aedit textarea{flex:1;border:1.5px solid var(--accent);border-radius:10px;padding:8px 10px;font-size:15.5px;resize:none;min-height:64px;outline:0}
+.aadd{display:flex;gap:6px;padding:10px 0 4px}
+.aadd input{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15.5px;outline:0;background:var(--bg)}
 .rcard{padding:16px 18px}
 .rbook{font-weight:800;font-size:17px;line-height:1.35}
 .rbook small{display:block;font-weight:600;font-size:12.5px;color:var(--sub);margin-top:2px}
@@ -325,7 +343,7 @@ const I = {
 
 /* ===== 상태 ===== */
 let TODAY = toKey(new Date());
-const S = { pending: 0, evFresh: {}, tab: 'cal', calSel: null, calMonth: null, cals: null, calOpen: false, mode: 'day', anchor: TODAY, tasks: [], goals: [], recs: [], ideas: { top: [], inbox: [], fin: [], at: '', err: '' }, ev: {}, evLoading: {}, fold: { done: true, next: true, idea: true, words: true }, loadedAt: 0, sg: null, sgLoading: false, sgErr: '', diaryDays: 14, brief: null, read: { books: [], logs: [] } };
+const S = { pending: 0, evFresh: {}, tab: 'cal', calSel: null, calMonth: null, cals: null, calOpen: false, mode: 'day', anchor: TODAY, tasks: [], goals: [], recs: [], ideas: { top: [], inbox: [], fin: [], at: '', err: '' }, ev: {}, evLoading: {}, fold: { done: true, next: true, idea: true, words: true }, loadedAt: 0, sg: null, sgLoading: false, sgErr: '', diaryDays: 14, brief: null, read: { books: [], logs: [] }, aff: { items: [], logs: [] } };
 const R = { form: '' };
 const C = { key: null, ctx: null, due: null, tag: '회사' };
 const D = { mood: '', kind: '일기', date: null };
@@ -338,6 +356,7 @@ function apply(r) {
   S.tasks = r.tasks || []; S.goals = r.goals || []; S.recs = r.recs || []; S.ideas = r.ideas || S.ideas;
   S.brief = 'brief' in r ? r.brief : (S.brief || { old: true });
   S.read = r.reading ? r.reading : { books: [], logs: [], old: true };
+  S.aff = r.aff ? r.aff : { items: [], logs: [], old: true };
 }
 /* 폰에 저장된 마지막 화면을 즉시 띄우고, 최신 데이터는 뒤에서 받아 바꿔 넣습니다 */
 let booting = false;
@@ -570,6 +589,7 @@ function viewToday() {
     ${over.length ? `<div class="pill warn">밀린 일<b>${over.length}</b></div>` : ''}
     <div class="pill">일정<b>${ev ? evOn(ev, TODAY).length : '·'}</b></div>
     ${done.length ? `<div class="pill">끝낸 일<b>${done.length}</b></div>` : ''}</div>`;
+  h2 += affCard();
   h2 += briefNotice(S.brief || {});
   h2 += sec('일정', ev ? evOn(ev, TODAY).length || '' : '') + card(eventsHTML(ev, TODAY));
   h2 += composerHTML(TODAY);
@@ -852,6 +872,121 @@ function vacantHTML(list, leaving) {
   }).join('') + soonHTML);
 }
 
+/* ===== 성공확언 ===== */
+const AFF_KIND = { '고정': '매일', '월': '이달', '주': '이번 주' };
+const MONTH = () => TODAY.slice(0, 7);
+function affActive() {
+  const m = MONTH(), w = monOf(TODAY);
+  return (S.aff.items || []).filter(a => a.kind === '고정' || (a.kind === '월' && a.period === m) || (a.kind === '주' && a.period === w))
+    .sort((a, b) => (Number(a.ord) - Number(b.ord)) || (a.created < b.created ? -1 : 1));
+}
+function affLog(d) { return (S.aff.logs || []).find(l => l.date === d); }
+function affDoneSet(d) { const l = affLog(d); return new Set(l && l.done ? l.done.split(',') : []); }
+function affStreak() {
+  const full = new Set((S.aff.logs || []).filter(l => l.done && l.done.split(',').length >= Number(l.total || 999)).map(l => l.date));
+  if (!full.size) return 0;
+  const first = [...full].sort()[0], used = {}; let n = 0;
+  let d = full.has(TODAY) ? TODAY : addDays(TODAY, -1);
+  while (d >= first) {
+    if (full.has(d)) n++; else { const wk = monOf(d); if (used[wk]) break; used[wk] = 1; }
+    d = addDays(d, -1);
+  }
+  return n;
+}
+function affCard() {
+  if (S.aff.old) return sec('오늘의 성공확언', '') + `<div class="notice">성공확언을 쓰려면 데이터 서버(비서 API)를 v1.3으로 새로 배포해 주세요</div>`;
+  const list = affActive(), done = affDoneSet(TODAY), n = list.length, k = list.filter(a => done.has(a.id)).length;
+  const streak = affStreak(), m = +MONTH().slice(5);
+  let h = sec('오늘의 성공확언', `<button class="mini" style="width:auto;padding:0 10px;font-size:12.5px" data-act="tab" data-v="aff">편집</button>`);
+  // 새 달 · 새 주 안내
+  const hasMonth = list.some(a => a.kind === '월');
+  const prevM = (S.aff.items || []).filter(a => a.kind === '월' && a.period < MONTH()).map(a => a.period).sort().pop();
+  if (!hasMonth && prevM) h += `<div class="notice">${m}월의 확언을 새로 적어 주세요 · <a data-act="acarry" data-v="${prevM}" style="text-decoration:underline">지난달 것 이어 쓰기</a> · <a data-act="tab" data-v="aff" style="text-decoration:underline">새로 쓰기</a></div>`;
+  if (!n) return h + card(`<div class="empty">편집에서 확언을 추가해 주세요</div>`);
+  let inner = `<div class="rmeta" style="padding-top:12px"><span>${k} / ${n} 읽음</span><span>${streak ? `🔥 ${streak}일째` : ''}</span></div>
+    <div class="aprog"><i style="width:${Math.round(k / n * 100)}%"></i></div>`;
+  const num = new Map(list.map((a, i) => [a.id, i + 1]));
+  const row = (a, dn) => `<button class="arow k-${a.kind} ${dn ? 'dn' : ''}" data-act="acheck" data-id="${a.id}"><span class="an">${dn ? '✓' : num.get(a.id)}</span><span>${esc(a.text)}</span></button>`;
+  if (k === n) {
+    inner += `<div class="adone">✨ 오늘의 확언 ${n}개를 모두 읽었습니다<small>${streak ? `🔥 ${streak}일 연속 · ` : ''}오늘도 최고의 하루가 됩니다</small></div>`;
+  } else if (!S.affOpen && k === 0) {
+    inner += `<button class="rgo" style="width:100%;border-radius:14px;padding:13px 0;font-weight:800;font-size:15.5px;margin:4px 0 10px" data-act="aopen">확언 ${n}개 읽기 시작</button>`;
+  } else {
+    inner += list.filter(a => !done.has(a.id)).map(a => row(a, false)).join('');
+  }
+  if (k) inner += `<details style="padding:4px 0 10px"><summary class="faint" style="font-size:13px;font-weight:700">읽은 확언 ${k}개 (누르면 되돌리기)</summary>${list.filter(a => done.has(a.id)).map(a => row(a, true)).join('')}</details>`;
+  return h + `<div class="card aff">${inner}</div>`;
+}
+let affTimer = null;
+function affToggle(id, el) {
+  const list = affActive(), done = affDoneSet(TODAY);
+  const before = list.filter(a => done.has(a.id)).length;
+  done.has(id) ? done.delete(id) : done.add(id);
+  const ids = list.map(a => a.id).filter(x => done.has(x));
+  let l = affLog(TODAY);
+  if (!l) { l = { id: 'd' + TODAY, date: TODAY, done: '', total: '' }; S.aff.logs.push(l); }
+  l.done = ids.join(','); l.total = String(list.length);
+  S.affOpen = true;
+  const go = () => {
+    render();
+    clearTimeout(affTimer);
+    affTimer = setTimeout(() => run('checkAff', TODAY, ids, list.length).catch(fail), 700);
+    if (ids.length === list.length && before < list.length) { const st = affStreak(); toast(st >= 2 ? `✨ 확언 완료 · 🔥 ${st}일 연속` : '✨ 오늘의 확언을 모두 읽었습니다'); }
+  };
+  if (el && !el.classList.contains('dn')) { el.classList.add('fade'); setTimeout(go, 220); } else go();
+}
+function affCarry(prev) {
+  const m = MONTH(), src = (S.aff.items || []).filter(a => a.kind === '월' && a.period === prev);
+  src.forEach(a => { const o = { id: uid(), kind: '월', ord: a.ord, text: a.text.replace(/\d{1,2}월에/, +m.slice(5) + '월에'), period: m, created: nowStr() }; S.aff.items.push(o); run('addAff', o).catch(fail); });
+  render(); toast(`${src.length}개를 ${+m.slice(5)}월 확언으로 옮겼습니다 · 편집에서 숫자를 고쳐 주세요`);
+}
+function affSave(id) {
+  const a = S.aff.items.find(x => x.id === id), t = (($('#aed') || {}).value || '').trim();
+  if (!a || !t) return;
+  a.text = t.slice(0, 200); S.affEdit = ''; render(); run('updateAff', id, { text: a.text }).catch(fail);
+}
+function affDel(id) {
+  const i = S.aff.items.findIndex(x => x.id === id); if (i < 0) return;
+  const [it] = S.aff.items.splice(i, 1); S.affEdit = ''; render(); run('deleteAff', id).catch(fail);
+  toast('확언을 지웠습니다', () => { S.aff.items.push(it); render(); run('addAff', it).catch(fail); });
+}
+function affMove(id, dir) {
+  const a = S.aff.items.find(x => x.id === id); if (!a) return;
+  const grp = affActive().filter(x => x.kind === a.kind), i = grp.indexOf(a), b = grp[i + dir]; if (!b) return;
+  let oa = Number(a.ord), ob = Number(b.ord); if (oa === ob) ob = oa + dir;
+  a.ord = String(ob); b.ord = String(oa); render();
+  run('updateAff', a.id, { ord: a.ord }).catch(fail); run('updateAff', b.id, { ord: b.ord }).catch(fail);
+}
+function affAdd(kind) {
+  const inp = $('#ain-' + kind), t = ((inp || {}).value || '').trim(); if (!t) { if (inp) inp.focus(); return; }
+  const base = { '고정': 300, '월': 100, '주': 200 }[kind];
+  const same = affActive().filter(a => a.kind === kind).map(a => Number(a.ord));
+  const o = { id: uid(), kind, ord: String(same.length ? Math.max(...same) + 1 : base), text: t.slice(0, 200), period: kind === '월' ? MONTH() : kind === '주' ? monOf(TODAY) : '', created: nowStr() };
+  S.aff.items.push(o); inp.value = ''; render(); run('addAff', o).catch(fail);
+}
+function viewAff() {
+  const list = affActive(), m = +MONTH().slice(5);
+  let h = `<button class="notice" style="display:inline-block;margin:0 0 6px" data-act="tab" data-v="today">← 오늘</button>
+    <div class="hello">매일 읽고 지우는 나의 확언</div><h1>성공확언 편집</h1>`;
+  const label = { '고정': '매일 읽는 확언', '월': `${m}월의 확언`, '주': '이번 주 확언' };
+  const num = new Map(list.map((a, i) => [a.id, i + 1]));
+  ['고정', '월', '주'].forEach(kind => {
+    const g = list.filter(a => a.kind === kind);
+    let inner = g.map((a, i) => S.affEdit === a.id
+      ? `<div class="aedit"><textarea id="aed" maxlength="200">${esc(a.text)}</textarea>
+          <div style="display:flex;flex-direction:column;gap:6px"><button class="mini" style="width:auto;padding:0 10px;background:var(--accent);color:#fff;font-weight:800" data-act="asave" data-id="${a.id}">저장</button>
+          <button class="mini" style="width:auto;padding:0 10px" data-act="adel" data-id="${a.id}">삭제</button></div></div>`
+      : `<div class="aedit"><span class="an" style="flex:none;width:24px;font-weight:800;color:var(--faint);font-size:13px">${num.get(a.id)}</span>
+          <div class="tx" data-act="aedit" data-id="${a.id}">${esc(a.text)}</div>
+          <button class="mini" data-act="amove" data-id="${a.id}" data-v="-1" ${i ? '' : 'disabled style="opacity:.3"'}>↑</button>
+          <button class="mini" data-act="amove" data-id="${a.id}" data-v="1" ${i < g.length - 1 ? '' : 'disabled style="opacity:.3"'}>↓</button></div>`).join('');
+    inner += `<div class="aadd"><input id="ain-${kind}" placeholder="${kind === '고정' ? '나는 ~ 사람이다' : kind === '월' ? `나는 ${m}월에 ~을 만들었다` : '나는 이번 주에 ~을 해냈다'}"><button class="mini" style="width:auto;padding:0 14px;background:var(--accent);color:#fff;font-weight:800" data-act="aadd" data-v="${kind}">추가</button></div>`;
+    h += sec(label[kind], g.length) + card(inner);
+  });
+  h += `<div class="faint" style="font-size:12.5px;margin-top:10px;line-height:1.6">문장을 누르면 고칠 수 있습니다. ${m}월의 확언은 다음 달 1일에 자동으로 내려가고, 이번 주 확언은 월요일마다 새로 적습니다.</div>`;
+  return h;
+}
+
 /* ===== 독서 ===== */
 const READ_STREAK = [3, 7, 14, 30, 50, 100, 200, 365];
 const READ_DAYS = [1, 10, 30, 100, 200, 365];
@@ -995,15 +1130,15 @@ function viewLate() {
 }
 
 /* ===== 그리기 ===== */
-const KEEP = ['cin', 'gin', 'din', 'min', 'iin', 'rnote', 'runtil'];
+const KEEP = ['cin', 'gin', 'din', 'min', 'iin', 'rnote', 'runtil', 'aed', 'ain-고정', 'ain-월', 'ain-주'];
 function render() {
   if (S.setupOpen) return;
-  if (S.loadedAt) LS.set('data', { tasks: S.tasks, goals: S.goals, recs: S.recs, ideas: S.ideas, brief: S.brief, reading: S.read });
+  if (S.loadedAt) LS.set('data', { tasks: S.tasks, goals: S.goals, recs: S.recs, ideas: S.ideas, brief: S.brief, reading: S.read, aff: S.aff });
   const keep = KEEP.map(id => { const el = $('#' + id); return el ? { id, v: el.value, f: document.activeElement === el } : null; }).filter(Boolean);
   const wasOpen = $('#comp') && $('#comp').classList.contains('open');
-  const V = { cal: viewCal, brief: viewToday, read: viewRead, today: viewToday, plan: viewPlan, diary: viewDiary, sugar: viewSugar, late: viewLate };
+  const V = { cal: viewCal, brief: viewToday, read: viewRead, aff: viewAff, today: viewToday, plan: viewPlan, diary: viewDiary, sugar: viewSugar, late: viewLate };
   $('#app').innerHTML = V[S.tab]();
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('sel', b.dataset.v === (S.tab === 'read' ? 'today' : S.tab)));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('sel', b.dataset.v === (S.tab === 'read' || S.tab === 'aff' ? 'today' : S.tab)));
   const n = lateTasks().length, bd = $('#lateBadge');
   bd.textContent = n; bd.classList.toggle('on', n > 0);
   keep.forEach(k => { const el = $('#' + k.id); if (el) { el.value = k.v; if (k.f) el.focus(); } });
@@ -1211,6 +1346,14 @@ document.addEventListener('click', e => {
     case 'rform': R.form = v; render(); setTimeout(() => { const el = $('#rnote'); if (el) el.focus(); }, 30); break;
     case 'rcancel': R.form = ''; render(); break;
     case 'rsave': saveRead(); break;
+    case 'acheck': affToggle(id, el); break;
+    case 'aopen': S.affOpen = !S.affOpen; render(); break;
+    case 'acarry': affCarry(v); break;
+    case 'aedit': S.affEdit = id; render(); setTimeout(() => { const t = $('#aed'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 30); break;
+    case 'asave': affSave(id); break;
+    case 'adel': affDel(id); break;
+    case 'amove': affMove(id, Number(v)); break;
+    case 'aadd': affAdd(v); break;
     case 'rstart': { const b = S.read.books.find(x => x.id === id); if (b) { delete b.hold; render(); run('startBook', id).then(r => { if (r) { S.read = r; render(); } }).catch(fail); toast('『' + (b ? b.title : '') + '』 시작합니다'); } break; }
     case 'rdel': delRead(id); break;
     case 'vacopen': S.vacOpen = !S.vacOpen; render(); break;
@@ -1240,7 +1383,7 @@ document.addEventListener('visibilitychange', () => {
   if (toKey(new Date()) !== TODAY || Date.now() - S.loadedAt > 60000) { S.evFresh = {}; S.sgFresh = false; boot(); }
 });
 
-const APP_VER = 'v1.7.1';
+const APP_VER = 'v1.8';
 (function init() {
   // 연결 링크(#api=…&k=…)로 열었으면 저장하고 주소에서 지움
   const h = new URLSearchParams(location.hash.slice(1));
